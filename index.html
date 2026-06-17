@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JSON Lens – Format, validate &amp; read JSON</title>
+<meta name="description" content="A fast, free, ad-free JSON formatter and validator. Beautify, minify, sort keys, inspect a collapsible tree, and catch errors with exact line and column." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ---- Design tokens ----
+     Palette: deep ink + warm amber, away from the default neon-green dev-tool look.
+     ink #13161C  surface #1B1F28  raised #222732  line #2A303C
+     text #E6E9EF  muted #8A91A0  amber #E8B14C  teal #5FB6A8  coral #E8705C  */
+  :root{
+    --ink:#13161C; --surface:#1B1F28; --raised:#222732; --line:#2A303C;
+    --text:#E6E9EF; --muted:#8A91A0; --amber:#E8B14C; --teal:#5FB6A8; --coral:#E8705C;
+    --radius:10px;
+    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:'Space Grotesk',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;}
+  body{
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(232,177,76,.06), transparent 60%),
+      var(--ink);
+    color:var(--text); font-family:var(--sans);
+    -webkit-font-smoothing:antialiased; line-height:1.5;
+    display:flex; flex-direction:column; min-height:100%;
+  }
+  a{color:inherit;}
+  button{font-family:inherit;}
+
+  /* ---- Header ---- */
+  header{
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:18px 22px; border-bottom:1px solid var(--line);
+    flex-wrap:wrap;
+  }
+  .brand{display:flex; align-items:center; gap:12px;}
+  .lens{
+    width:34px; height:34px; border-radius:9px; flex:0 0 auto;
+    background:radial-gradient(circle at 32% 30%, #f4cf86, var(--amber) 55%, #b9852f);
+    box-shadow:0 0 0 1px rgba(0,0,0,.3), inset 0 0 8px rgba(255,255,255,.35);
+    position:relative;
+  }
+  .lens::after{
+    content:""; position:absolute; inset:9px; border-radius:50%;
+    border:2px solid rgba(19,22,28,.55);
+  }
+  .brand h1{font-size:1.18rem; font-weight:700; letter-spacing:-.01em; margin:0;}
+  .brand p{margin:0; font-size:.78rem; color:var(--muted);}
+  .dh-btn{
+    display:inline-flex; align-items:center; gap:8px; text-decoration:none;
+    background:var(--amber); color:#1a1408; font-weight:600; font-size:.84rem;
+    padding:9px 15px; border-radius:8px; border:1px solid #c79534;
+    transition:transform .12s ease, box-shadow .12s ease;
+  }
+  .dh-btn:hover{transform:translateY(-1px); box-shadow:0 6px 18px rgba(232,177,76,.25);}
+  .dh-btn:focus-visible{outline:2px solid var(--text); outline-offset:2px;}
+
+  /* ---- Toolbar ---- */
+  .toolbar{
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:12px 22px; border-bottom:1px solid var(--line); background:rgba(27,31,40,.5);
+  }
+  .tool{
+    appearance:none; cursor:pointer; color:var(--text);
+    background:var(--raised); border:1px solid var(--line);
+    padding:8px 13px; border-radius:8px; font-size:.84rem; font-weight:500;
+    transition:border-color .12s ease, background .12s ease, transform .08s ease;
+  }
+  .tool:hover{border-color:#3a4250; background:#272d39;}
+  .tool:active{transform:translateY(1px);}
+  .tool:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
+  .tool.primary{background:var(--amber); color:#1a1408; border-color:#c79534; font-weight:600;}
+  .tool.primary:hover{background:#efbe63;}
+  .spacer{flex:1 1 auto;}
+  .indent{display:flex; align-items:center; gap:7px; font-size:.8rem; color:var(--muted);}
+  select.indent-sel{
+    appearance:none; background:var(--raised); color:var(--text); cursor:pointer;
+    border:1px solid var(--line); border-radius:8px; padding:7px 28px 7px 11px;
+    font-family:inherit; font-size:.82rem;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238A91A0' stroke-width='1.5'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 10px center;
+  }
+  select.indent-sel:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
+
+  /* ---- Workspace ---- */
+  main{flex:1 1 auto; display:grid; grid-template-columns:1fr 1fr; min-height:0;}
+  .pane{display:flex; flex-direction:column; min-width:0; min-height:0;}
+  .pane + .pane{border-left:1px solid var(--line);}
+  .pane-head{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:10px 18px; border-bottom:1px solid var(--line);
+    font-size:.74rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);
+  }
+  .tabs{display:flex; gap:4px;}
+  .tab{
+    cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted);
+    font-size:.74rem; letter-spacing:.06em; text-transform:uppercase; font-weight:600;
+    padding:4px 10px; border-radius:6px;
+  }
+  .tab[aria-selected="true"]{color:var(--text); background:var(--raised); border-color:var(--line);}
+  .tab:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
+
+  textarea#input{
+    flex:1; resize:none; border:0; outline:none; width:100%;
+    background:var(--surface); color:var(--text);
+    font-family:var(--mono); font-size:.86rem; line-height:1.6;
+    padding:16px 18px; tab-size:2;
+  }
+  textarea#input::placeholder{color:#586073;}
+
+  .output{flex:1; overflow:auto; background:var(--surface); position:relative;}
+  pre#pretty{
+    margin:0; padding:16px 18px; font-family:var(--mono);
+    font-size:.86rem; line-height:1.6; white-space:pre; tab-size:2;
+  }
+  .tok-key{color:var(--teal);}
+  .tok-str{color:#cdb78a;}
+  .tok-num{color:#e6915c;}
+  .tok-bool{color:var(--amber);}
+  .tok-null{color:var(--coral);}
+  .punct{color:var(--muted);}
+
+  /* tree */
+  #tree{padding:14px 18px; font-family:var(--mono); font-size:.86rem; line-height:1.65;}
+  #tree.hidden, #pretty.hidden{display:none;}
+  .node{padding-left:16px; border-left:1px dotted #333b48; margin-left:2px;}
+  .node-root{padding-left:0; border-left:0; margin-left:0;}
+  .row{display:flex; align-items:flex-start; gap:6px;}
+  .twist{
+    cursor:pointer; user-select:none; width:14px; flex:0 0 14px; color:var(--muted);
+    text-align:center; line-height:1.65; background:none; border:0; padding:0; font-size:.8rem;
+  }
+  .twist:focus-visible{outline:2px solid var(--amber); outline-offset:1px; border-radius:3px;}
+  .t-key{color:var(--teal);}
+  .t-str{color:#cdb78a;}
+  .t-num{color:#e6915c;}
+  .t-bool{color:var(--amber);}
+  .t-null{color:var(--coral);}
+  .t-meta{color:#5a6273; font-style:italic;}
+  .collapsed > .children{display:none;}
+  .collapsed .preview{display:inline;}
+  .preview{display:none; color:#5a6273;}
+
+  .placeholder{padding:18px; color:var(--muted); font-size:.86rem; font-family:var(--sans);}
+
+  /* ---- Status bar ---- */
+  .status{
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:10px 22px; border-top:1px solid var(--line); background:rgba(27,31,40,.6);
+    font-size:.8rem;
+  }
+  .pill{
+    display:inline-flex; align-items:center; gap:7px; font-weight:600;
+    padding:5px 11px; border-radius:20px; font-size:.78rem;
+  }
+  .pill .dot{width:8px; height:8px; border-radius:50%;}
+  .pill.ok{background:rgba(95,182,168,.14); color:var(--teal);}
+  .pill.ok .dot{background:var(--teal);}
+  .pill.err{background:rgba(232,112,92,.14); color:var(--coral);}
+  .pill.err .dot{background:var(--coral);}
+  .pill.idle{background:var(--raised); color:var(--muted);}
+  .pill.idle .dot{background:var(--muted);}
+  .errmsg{color:var(--coral); font-family:var(--mono); font-size:.78rem;}
+  .stats{margin-left:auto; display:flex; gap:16px; color:var(--muted); font-family:var(--mono); font-size:.76rem;}
+  .stats b{color:var(--text); font-weight:600;}
+
+  /* ---- Footer ---- */
+  footer{
+    display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap;
+    padding:14px 22px; border-top:1px solid var(--line); color:var(--muted); font-size:.82rem;
+  }
+  footer .who b{color:var(--text); font-weight:600;}
+  footer a{color:var(--amber); text-decoration:none;}
+  footer a:hover{text-decoration:underline;}
+
+  .toast{
+    position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px);
+    background:var(--raised); color:var(--text); border:1px solid var(--line);
+    padding:10px 18px; border-radius:10px; font-size:.84rem; font-weight:500;
+    opacity:0; pointer-events:none; transition:opacity .2s ease, transform .2s ease; z-index:50;
+    box-shadow:0 10px 30px rgba(0,0,0,.4);
+  }
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+  @media (max-width:760px){
+    main{grid-template-columns:1fr; grid-template-rows:1fr 1fr;}
+    .pane + .pane{border-left:0; border-top:1px solid var(--line);}
+    .stats{width:100%; margin-left:0;}
+    .brand p{display:none;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important;}
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="lens" aria-hidden="true"></div>
+      <div>
+        <h1>JSON Lens</h1>
+        <p>Format, validate &amp; read JSON – fast, free, no ads</p>
+      </div>
+    </div>
+    <!-- REQUIRED button – exact label, links to Digital Heroes -->
+    <a class="dh-btn" href="https://digitalheroesco.com" target="_blank" rel="noopener">Built for Digital Heroes</a>
+  </header>
+
+  <div class="toolbar">
+    <button class="tool primary" id="btnFormat">Format</button>
+    <button class="tool" id="btnMinify">Minify</button>
+    <button class="tool" id="btnSort">Sort keys</button>
+    <button class="tool" id="btnCopy">Copy</button>
+    <button class="tool" id="btnDownload">Download</button>
+    <button class="tool" id="btnSample">Load sample</button>
+    <button class="tool" id="btnClear">Clear</button>
+    <div class="spacer"></div>
+    <label class="indent" for="indent">Indent
+      <select class="indent-sel" id="indent">
+        <option value="2">2 spaces</option>
+        <option value="4">4 spaces</option>
+        <option value="tab">Tab</option>
+      </select>
+    </label>
+  </div>
+
+  <main>
+    <section class="pane">
+      <div class="pane-head"><span>Input</span><span id="inHint">Paste or type JSON · Ctrl/⌘ + Enter to format</span></div>
+      <textarea id="input" spellcheck="false" placeholder='{ "paste": "your JSON here", "or": ["click", "Load sample"] }'></textarea>
+    </section>
+
+    <section class="pane">
+      <div class="pane-head">
+        <span>Output</span>
+        <div class="tabs" role="tablist" aria-label="Output view">
+          <button class="tab" id="tabPretty" role="tab" aria-selected="true">Pretty</button>
+          <button class="tab" id="tabTree" role="tab" aria-selected="false">Tree</button>
+        </div>
+      </div>
+      <div class="output">
+        <pre id="pretty"><span class="placeholder">Formatted JSON will appear here.</span></pre>
+        <div id="tree" class="hidden"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="status">
+    <span class="pill idle" id="statusPill"><span class="dot"></span><span id="statusText">Waiting for input</span></span>
+    <span class="errmsg" id="errMsg"></span>
+    <div class="stats">
+      <span>Lines <b id="stLines">0</b></span>
+      <span>Chars <b id="stChars">0</b></span>
+      <span>Size <b id="stBytes">0 B</b></span>
+      <span>Keys <b id="stKeys">0</b></span>
+      <span>Depth <b id="stDepth">0</b></span>
+    </div>
+  </div>
+
+  <footer>
+    <div class="who">Built by <b>Vijaya Siva</b> &middot; <a href="mailto:vijayasiva222@gmail.com">vijayasiva222@gmail.com</a></div>
+    <div>JSON Lens &middot; runs entirely in your browser, nothing is uploaded</div>
+  </footer>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const input = $("input"), pretty = $("pretty"), tree = $("tree");
+  const statusPill = $("statusPill"), statusText = $("statusText"), errMsg = $("errMsg");
+  const toastEl = $("toast");
+  let lastValidText = "";   // last successfully formatted string (for copy/download)
+
+  function indentValue(){
+    const v = $("indent").value;
+    return v === "tab" ? "\t" : Number(v);
+  }
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(()=>toastEl.classList.remove("show"), 1600);
+  }
+
+  // ---- error position helpers ----
+  function lineColFromPos(text, pos){
+    let line = 1, col = 1;
+    for (let i = 0; i < pos && i < text.length; i++){
+      if (text[i] === "\n"){ line++; col = 1; } else { col++; }
+    }
+    return {line, col};
+  }
+  // Fallback locator: a tiny strict JSON walker that reports the index of the
+  // first grammar violation. Used when the engine's native message lacks a position.
+  function locateError(text){
+    let i = 0; const n = text.length;
+    function ws(){ while(i<n && (text[i]===" "||text[i]==="\t"||text[i]==="\n"||text[i]==="\r")) i++; }
+    function fail(msg){ const e = new Error(msg); e.index = i; throw e; }
+    function value(){
+      ws();
+      if (i>=n) fail("Unexpected end of input");
+      const c = text[i];
+      if (c==="{") return obj();
+      if (c==="[") return arr();
+      if (c==='"') return str();
+      if (c==="-" || (c>="0"&&c<="9")) return num();
+      if (text.startsWith("true",i)){ i+=4; return; }
+      if (text.startsWith("false",i)){ i+=5; return; }
+      if (text.startsWith("null",i)){ i+=4; return; }
+      fail("Unexpected token " + JSON.stringify(c));
+    }
+    function obj(){
+      i++; ws();
+      if (text[i]==="}"){ i++; return; }
+      while(true){
+        ws();
+        if (text[i]!=='"') fail("Expected a property name in double quotes");
+        str(); ws();
+        if (text[i]!==":") fail("Expected ':' after property name");
+        i++; value(); ws();
+        if (text[i]===","){ i++; continue; }
+        if (text[i]==="}"){ i++; return; }
+        fail("Expected ',' or '}' in object");
+      }
+    }
+    function arr(){
+      i++; ws();
+      if (text[i]==="]"){ i++; return; }
+      while(true){
+        value(); ws();
+        if (text[i]===","){ i++; continue; }
+        if (text[i]==="]"){ i++; return; }
+        fail("Expected ',' or ']' in array");
+      }
+    }
+    function str(){
+      i++;
+      while(i<n){
+        const c = text[i++];
+        if (c==='"') return;
+        if (c==="\\"){
+          const e = text[i++];
+          if (e==="u"){ for(let k=0;k<4;k++){ if(!/[0-9a-fA-F]/.test(text[i++])){ i--; fail("Invalid \\u escape in string"); } } }
+          else if (!'"\\/bfnrt'.includes(e)){ i-=1; fail("Invalid escape in string"); }
+        } else if (c==="\n"){ i--; fail("Unterminated string"); }
+      }
+      fail("Unterminated string");
+    }
+    function num(){
+      if (text[i]==="-") i++;
+      while(i<n && text[i]>="0" && text[i]<="9") i++;
+      if (text[i]==="."){ i++; while(i<n && text[i]>="0" && text[i]<="9") i++; }
+      if (text[i]==="e" || text[i]==="E"){ i++; if(text[i]==="+"||text[i]==="-") i++; while(i<n && text[i]>="0" && text[i]<="9") i++; }
+    }
+    try{
+      value(); ws();
+      if (i<n) fail("Unexpected trailing characters");
+      return null;
+    }catch(e){
+      return { index: e.index !== undefined ? e.index : i, message: e.message };
+    }
+  }
+
+  function describeError(text, err){
+    const msg = err.message || String(err);
+    // Newer engines: "... (line X column Y)" or "in JSON at position N (line X column Y)"
+    let m = msg.match(/line (\d+) column (\d+)/i);
+    if (m) return { text: cleanMsg(msg), line:+m[1], col:+m[2] };
+    m = msg.match(/position (\d+)/i);
+    if (m){ const lc = lineColFromPos(text, +m[1]); return { text: cleanMsg(msg), line:lc.line, col:lc.col }; }
+    // Fallback: locate it ourselves so line/column is always available.
+    const loc = locateError(text);
+    if (loc){ const lc = lineColFromPos(text, loc.index); return { text: cleanMsg(loc.message || msg), line:lc.line, col:lc.col }; }
+    return { text: cleanMsg(msg), line:null, col:null };
+  }
+  function cleanMsg(msg){
+    return msg.replace(/^JSON\.parse:\s*/,"").replace(/in JSON /,"").trim();
+  }
+
+  // ---- stats ----
+  function countKeysDepth(v, depth){
+    let keys = 0, max = depth;
+    if (Array.isArray(v)){
+      for (const item of v){ const r = countKeysDepth(item, depth+1); keys += r.keys; if (r.depth > max) max = r.depth; }
+    } else if (v && typeof v === "object"){
+      for (const k in v){ keys++; const r = countKeysDepth(v[k], depth+1); keys += r.keys; if (r.depth > max) max = r.depth; }
+    }
+    return { keys, depth:max };
+  }
+  function byteLen(s){ return new TextEncoder().encode(s).length; }
+  function humanBytes(n){
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n/1024).toFixed(1) + " KB";
+    return (n/1048576).toFixed(2) + " MB";
+  }
+  function updateStats(raw, parsed, hasParse){
+    $("stLines").textContent = raw ? raw.split("\n").length : 0;
+    $("stChars").textContent = raw.length;
+    $("stBytes").textContent = humanBytes(byteLen(raw));
+    if (hasParse){
+      const r = countKeysDepth(parsed, 0);
+      $("stKeys").textContent = r.keys;
+      $("stDepth").textContent = r.depth;
+    } else { $("stKeys").textContent = "0"; $("stDepth").textContent = "0"; }
+  }
+
+  // ---- syntax highlight for the pretty view ----
+  function escapeHtml(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+  function highlight(json){
+    json = escapeHtml(json);
+    return json.replace(
+      /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+      function(match){
+        let cls = "tok-num";
+        if (/^"/.test(match)) cls = /:$/.test(match) ? "tok-key" : "tok-str";
+        else if (/true|false/.test(match)) cls = "tok-bool";
+        else if (/null/.test(match)) cls = "tok-null";
+        return '<span class="' + cls + '">' + match + "</span>";
+      }
+    );
+  }
+
+  // ---- tree view ----
+  function previewOf(v){
+    if (Array.isArray(v)) return "[ " + v.length + (v.length===1?" item":" items") + " ]";
+    if (v && typeof v === "object") { const n = Object.keys(v).length; return "{ " + n + (n===1?" key":" keys") + " }"; }
+    return "";
+  }
+  function valSpan(v){
+    const s = document.createElement("span");
+    if (v === null){ s.className="t-null"; s.textContent="null"; }
+    else if (typeof v === "string"){ s.className="t-str"; s.textContent = JSON.stringify(v); }
+    else if (typeof v === "number"){ s.className="t-num"; s.textContent = String(v); }
+    else if (typeof v === "boolean"){ s.className="t-bool"; s.textContent = String(v); }
+    return s;
+  }
+  function buildNode(value, keyLabel, isRoot){
+    const wrap = document.createElement("div");
+    wrap.className = "node" + (isRoot ? " node-root" : "");
+    const isObj = value && typeof value === "object";
+
+    const row = document.createElement("div");
+    row.className = "row";
+
+    if (isObj){
+      const twist = document.createElement("button");
+      twist.className = "twist"; twist.type="button"; twist.textContent = "▾";
+      twist.setAttribute("aria-label","Toggle");
+      twist.addEventListener("click", ()=>{
+        wrap.classList.toggle("collapsed");
+        twist.textContent = wrap.classList.contains("collapsed") ? "▸" : "▾";
+      });
+      row.appendChild(twist);
+    } else {
+      const sp = document.createElement("span"); sp.className="twist"; sp.textContent=" "; row.appendChild(sp);
+    }
+
+    const label = document.createElement("span");
+    if (keyLabel !== null){
+      const k = document.createElement("span"); k.className="t-key"; k.textContent = JSON.stringify(keyLabel);
+      label.appendChild(k);
+      label.appendChild(document.createTextNode(": "));
+    }
+    if (isObj){
+      const open = Array.isArray(value) ? "[" : "{";
+      const brace = document.createElement("span"); brace.className="t-meta"; brace.textContent = open;
+      label.appendChild(brace);
+      const prev = document.createElement("span"); prev.className="preview"; prev.textContent = " " + previewOf(value) + " ";
+      label.appendChild(prev);
+    } else {
+      label.appendChild(valSpan(value));
+    }
+    row.appendChild(label);
+    wrap.appendChild(row);
+
+    if (isObj){
+      const children = document.createElement("div");
+      children.className = "children";
+      if (Array.isArray(value)){
+        value.forEach((item,i)=> children.appendChild(buildNode(item, null, false)));
+      } else {
+        Object.keys(value).forEach(k => children.appendChild(buildNode(value[k], k, false)));
+      }
+      const close = document.createElement("div"); close.className="t-meta";
+      close.style.paddingLeft = "0"; close.textContent = Array.isArray(value) ? "]" : "}";
+      wrap.appendChild(children);
+      wrap.appendChild(close);
+    }
+    return wrap;
+  }
+  function renderTree(parsed){
+    tree.innerHTML = "";
+    tree.appendChild(buildNode(parsed, null, true));
+  }
+
+  // ---- view switching ----
+  function setView(which){
+    const p = which === "pretty";
+    $("tabPretty").setAttribute("aria-selected", p);
+    $("tabTree").setAttribute("aria-selected", !p);
+    pretty.classList.toggle("hidden", !p);
+    tree.classList.toggle("hidden", p);
+  }
+
+  // ---- status ----
+  function setStatus(kind, text, detail){
+    statusPill.className = "pill " + kind;
+    statusText.textContent = text;
+    errMsg.textContent = detail || "";
+  }
+
+  // ---- core parse + analyse (runs on every input change) ----
+  function analyse(){
+    const raw = input.value;
+    if (!raw.trim()){
+      setStatus("idle","Waiting for input","");
+      updateStats("", null, false);
+      pretty.innerHTML = '<span class="placeholder">Formatted JSON will appear here.</span>';
+      tree.innerHTML = "";
+      lastValidText = "";
+      return null;
+    }
+    try{
+      const parsed = JSON.parse(raw);
+      setStatus("ok","Valid JSON","");
+      updateStats(raw, parsed, true);
+      return parsed;
+    }catch(e){
+      const info = describeError(raw, e);
+      const loc = info.line ? ("Line " + info.line + ", column " + info.col + " – ") : "";
+      setStatus("err","Invalid JSON", loc + info.text);
+      updateStats(raw, null, false);
+      return null;
+    }
+  }
+
+  function render(parsed){
+    const formatted = JSON.stringify(parsed, null, indentValue());
+    lastValidText = formatted;
+    pretty.innerHTML = highlight(formatted);
+    renderTree(parsed);
+  }
+
+  // ---- actions ----
+  function doFormat(){
+    const parsed = analyse();
+    if (parsed === null && input.value.trim()) { toast("Can't format – fix the error first"); return; }
+    if (parsed === null) return;
+    render(parsed);
+    toast("Formatted");
+  }
+  function doMinify(){
+    const parsed = analyse();
+    if (parsed === null){ if (input.value.trim()) toast("Can't minify – invalid JSON"); return; }
+    const min = JSON.stringify(parsed);
+    lastValidText = min;
+    pretty.innerHTML = highlight(min);
+    renderTree(parsed);
+    toast("Minified");
+  }
+  function sortDeep(v){
+    if (Array.isArray(v)) return v.map(sortDeep);
+    if (v && typeof v === "object"){
+      const out = {};
+      Object.keys(v).sort().forEach(k => out[k] = sortDeep(v[k]));
+      return out;
+    }
+    return v;
+  }
+  function doSort(){
+    const parsed = analyse();
+    if (parsed === null){ if (input.value.trim()) toast("Can't sort – invalid JSON"); return; }
+    const sorted = sortDeep(parsed);
+    const formatted = JSON.stringify(sorted, null, indentValue());
+    input.value = formatted;
+    lastValidText = formatted;
+    pretty.innerHTML = highlight(formatted);
+    renderTree(sorted);
+    updateStats(formatted, sorted, true);
+    toast("Keys sorted A–Z");
+  }
+  async function doCopy(){
+    if (!lastValidText){ toast("Nothing to copy yet"); return; }
+    try{ await navigator.clipboard.writeText(lastValidText); toast("Copied to clipboard"); }
+    catch{ toast("Copy blocked by browser"); }
+  }
+  function doDownload(){
+    if (!lastValidText){ toast("Nothing to download yet"); return; }
+    const blob = new Blob([lastValidText], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "formatted.json"; a.click();
+    URL.revokeObjectURL(url);
+    toast("Downloaded formatted.json");
+  }
+  function doClear(){
+    input.value = "";
+    analyse();
+    input.focus();
+  }
+  function doSample(){
+    input.value = JSON.stringify({
+      tool: "JSON Lens",
+      builtFor: "Digital Heroes",
+      free: true,
+      version: 1.0,
+      features: ["format","minify","sort keys","validate","tree view","copy","download"],
+      stats: { runsInBrowser: true, uploadsData: false, dependencies: 0 },
+      author: { name: "Vijaya Siva", email: "vijayasiva222@gmail.com" }
+    }, null, 2);
+    doFormat();
+  }
+
+  // ---- wire up ----
+  $("btnFormat").addEventListener("click", doFormat);
+  $("btnMinify").addEventListener("click", doMinify);
+  $("btnSort").addEventListener("click", doSort);
+  $("btnCopy").addEventListener("click", doCopy);
+  $("btnDownload").addEventListener("click", doDownload);
+  $("btnClear").addEventListener("click", doClear);
+  $("btnSample").addEventListener("click", doSample);
+  $("tabPretty").addEventListener("click", ()=>setView("pretty"));
+  $("tabTree").addEventListener("click", ()=>setView("tree"));
+  $("indent").addEventListener("change", ()=>{ if (lastValidText) doFormat(); });
+
+  input.addEventListener("input", ()=>{ analyse(); });
+  input.addEventListener("keydown", (e)=>{
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter"){ e.preventDefault(); doFormat(); }
+  });
+
+  analyse();
+})();
+</script>
+</body>
+</html>
